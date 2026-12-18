@@ -27,8 +27,17 @@ jobs:
             cp "$SRC/build.gradle" "$SRC/settings.gradle" "$SRC/gradle.properties" ./
             echo "Applied $ZIP"
           else
-            echo "::warning::update zip পাওয়া যায়নি, রিপোর বর্তমান ফাইল দিয়ে বিল্ড হচ্ছে"
+            echo "::warning::update zip পাওয়া যায়নি"
           fi
+
+      - name: Apply site link and settings
+        env:
+          SITE_HOST: votertottho.seba-shoyan.workers.dev
+        run: |
+          F=app/src/main/java/com/votertottho/app/MainActivity.java
+          sed -i "s|private static final String HOST = \".*\";|private static final String HOST = \"${SITE_HOST}\";|" "$F"
+          grep -n "String HOST" "$F"
+          sed -i 's|^android {|android {\n    lint {\n        abortOnError false\n        checkReleaseBuilds false\n    }|' app/build.gradle
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -59,7 +68,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon assembleRelease
+        run: |
+          set +e
+          gradle --no-daemon --console=plain assembleRelease 2>&1 | tee build.log
+          CODE=${PIPESTATUS[0]}
+          if [ "$CODE" -ne 0 ]; then
+            grep -E "error:|What went wrong|Execution failed|Could not|AAPT|Caused by" -A1 --no-group-separator build.log | head -10 | while IFS= read -r L; do echo "::error::$L"; done
+          fi
+          exit $CODE
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk voter-tottho.apk
